@@ -3,3 +3,8 @@ python-dotenv
 litellm
 ollama
 markdown
+google-generativeai
+flask
+keyboard
+pillow
+numpy

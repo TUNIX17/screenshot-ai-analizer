@@ -4,9 +4,18 @@ import markdown
 from PyQt6.QtWidgets import QMainWindow, QMessageBox, QApplication
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtCore import Qt, QSize, QTimer
-from .interface import Ui_MainWindow  # Import the generated UI class
-from .local_generate import Worker_Local
-from .litellm_generate import Worker_litellm
+try:
+    from .interface import Ui_MainWindow  # Import the generated UI class
+    from .local_generate import Worker_Local
+    from .litellm_generate import Worker_litellm
+    from .gemini_generate import Worker_Gemini
+    from .web_server import web_server
+except ImportError:
+    from interface import Ui_MainWindow  # Import the generated UI class
+    from local_generate import Worker_Local
+    from litellm_generate import Worker_litellm
+    from gemini_generate import Worker_Gemini
+    from web_server import web_server
 import dotenv
 
 USER_ROLE = "user"
@@ -42,6 +51,13 @@ class ScreenshotAnalyzer(QMainWindow, Ui_MainWindow):
             self.icon_scheme_combobox.setCurrentText("default")
 
         self.setup_loading_animation()
+        
+        # Start web server
+        web_server.start_server()
+        
+        # Auto-analyze image if provided
+        if self.image_path:
+            self.auto_analyze_image()
 
     def load_config(self):
             dotenv.load_dotenv(SCRLLM_ENV_FILE, override=True)
@@ -167,6 +183,13 @@ class ScreenshotAnalyzer(QMainWindow, Ui_MainWindow):
             generator.error.connect(self.show_error_message)
             generator.start()
             self.worker_reference = generator  
+        elif self.LLM_MODEL_ID and 'gemini' in self.LLM_MODEL_ID.lower():
+            print("Using Gemini")
+            response = Worker_Gemini(self.memory, self.LLM_API_MODEL, self.LLM_MODEL_ID)
+            response.finished.connect(self.finished)
+            response.error.connect(self.show_error_message)
+            response.start()
+            self.worker_response = response
         else:
             print("Using Litellm")
             response = Worker_litellm(self.memory, self.LLM_API_MODEL, self.LLM_MODEL_ID)
@@ -181,6 +204,16 @@ class ScreenshotAnalyzer(QMainWindow, Ui_MainWindow):
         self.memory.append({'role': AI_ROLE, 'content': response})
         self.loading_label.setText("")
         self.update_conversation(response, AI_ROLE)
+        
+        # Send result to web server
+        if self.image_path:
+            web_server.add_result(self.image_path, response)
+    
+    def auto_analyze_image(self):
+        """Automatically analyze image with a default question detection prompt"""
+        default_prompt = "Analyze this screenshot and identify any questions, problems, or educational content that requires answers. Provide detailed solutions for all questions you find."
+        self.entry.setText(default_prompt)
+        self.send_text()
 
     def show_message(self, message):
         message_box = QMessageBox()
